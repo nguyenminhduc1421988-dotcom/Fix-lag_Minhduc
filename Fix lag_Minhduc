@@ -1,0 +1,369 @@
+--[[
+    BLOX FRUITS ULTRA FIX LAG & FPS BOOSTER (ANDROID / IOS)
+    4-Stage Optimization + Pop-up Notification Blocker (Keeps Main EXP & Beli Bars)
+]]
+
+local CoreGui = game:GetService("CoreGui")
+local Workspace = game:GetService("Workspace")
+local Lighting = game:GetService("Lighting")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Terrain = Workspace:FindFirstChildOfClass("Terrain")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- Remove previous UI if the script is executed more than once
+if CoreGui:FindFirstChild("FixLagProgressUI") then
+    CoreGui.FixLagProgressUI:Destroy()
+end
+
+-- ==========================================
+-- POP-UP NOTIFICATION BLOCKER ONLY
+-- (Hides pop-up notifications & floating gain alerts, keeps main EXP/Beli bars intact)
+-- ==========================================
+local function IsMainHudBar(obj)
+    local cur = obj
+    for _ = 1, 5 do
+        if not cur then break end
+        local n = string.lower(cur.Name)
+        if string.find(n, "top")
+            or string.find(n, "stats")
+            or string.find(n, "hud")
+            or string.find(n, "expbar")
+            or string.find(n, "belibar")
+            or string.find(n, "main")
+            or string.find(n, "bar")
+        then
+            if not (string.find(n, "notif") or string.find(n, "popup") or string.find(n, "toast") or string.find(n, "alert")) then
+                return true
+            end
+        end
+        cur = cur.Parent
+    end
+    return false
+end
+
+local function HidePopUpNotification(obj)
+    if not obj or IsMainHudBar(obj) then return end
+
+    -- Hide dedicated notification/toast/popup GUIs
+    if obj:IsA("ScreenGui") then
+        local lowerGui = string.lower(obj.Name)
+        if string.find(lowerGui, "notif") or string.find(lowerGui, "popup") or string.find(lowerGui, "toast") or string.find(lowerGui, "alert") then
+            obj.Enabled = false
+            return
+        end
+    end
+
+    if obj:IsA("GuiObject") then
+        local nameLower = string.lower(obj.Name)
+        local parentName = obj.Parent and string.lower(obj.Parent.Name) or ""
+
+        -- Target pop-up notification containers/items
+        if string.find(nameLower, "notif")
+            or string.find(nameLower, "toast")
+            or string.find(nameLower, "popup")
+            or string.find(nameLower, "alert")
+            or string.find(parentName, "notif")
+            or string.find(parentName, "toast")
+            or string.find(parentName, "popup")
+            or string.find(parentName, "alert")
+        then
+            obj.Visible = false
+            return
+        end
+
+        -- Hide temporary floating gain texts (+EXP / +Beli / +Bounty / +Honor pop-ups) without hiding permanent bars
+        if obj:IsA("TextLabel") or obj:IsA("TextButton") then
+            local txt = string.lower(obj.Text or "")
+            local isFloatingGain = (string.sub(txt, 1, 1) == "+")
+                and (string.find(txt, "exp")
+                    or string.find(txt, "beli")
+                    or string.find(txt, "$")
+                    or string.find(txt, "bounty")
+                    or string.find(txt, "honor"))
+
+            if isFloatingGain or string.find(txt, "notification") or string.find(txt, "new title") then
+                obj.Visible = false
+            end
+        end
+    end
+end
+
+local function EnableNotificationBlocker()
+    local playerGui = LocalPlayer:WaitForChild("PlayerGui", 10)
+    if not playerGui then return end
+
+    for _, v in ipairs(playerGui:GetDescendants()) do
+        HidePopUpNotification(v)
+    end
+
+    playerGui.DescendantAdded:Connect(function(descendant)
+        task.defer(function()
+            HidePopUpNotification(descendant)
+        end)
+    end)
+
+    for _, v in ipairs(CoreGui:GetDescendants()) do
+        HidePopUpNotification(v)
+    end
+
+    CoreGui.DescendantAdded:Connect(function(descendant)
+        task.defer(function()
+            HidePopUpNotification(descendant)
+        end)
+    end)
+end
+
+task.spawn(EnableNotificationBlocker)
+
+-- ==========================================
+-- CREATE COMPACT PROGRESS BAR UI (%)
+-- ==========================================
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "FixLagProgressUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = CoreGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 280, 0, 95)
+MainFrame.Position = UDim2.new(0.5, -140, 0.15, 0) -- Positioned cleanly near the top of the screen
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true -- Allows dragging the panel if needed
+MainFrame.Parent = ScreenGui
+
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 10)
+UICorner.Parent = MainFrame
+
+local UIStroke = Instance.new("UIStroke")
+UIStroke.Color = Color3.fromRGB(0, 170, 255)
+UIStroke.Thickness = 1.5
+UIStroke.Parent = MainFrame
+
+local TitleLabel = Instance.new("TextLabel")
+TitleLabel.Size = UDim2.new(1, -20, 0, 25)
+TitleLabel.Position = UDim2.new(0, 10, 0, 8)
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Text = "⚡ ULTRA FIX LAG & FPS BOOSTER"
+TitleLabel.TextColor3 = Color3.fromRGB(0, 190, 255)
+TitleLabel.Font = Enum.Font.GothamBold
+TitleLabel.TextSize = 13
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.Parent = MainFrame
+
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Size = UDim2.new(1, -20, 0, 20)
+StatusLabel.Position = UDim2.new(0, 10, 0, 35)
+StatusLabel.BackgroundTransparency = 1
+StatusLabel.Text = "Initializing... (0%)"
+StatusLabel.TextColor3 = Color3.fromRGB(220, 220, 220)
+StatusLabel.Font = Enum.Font.Gotham
+StatusLabel.TextSize = 12
+StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+StatusLabel.Parent = MainFrame
+
+local BarBackground = Instance.new("Frame")
+BarBackground.Size = UDim2.new(1, -20, 0, 14)
+BarBackground.Position = UDim2.new(0, 10, 0, 65)
+BarBackground.BackgroundColor3 = Color3.fromRGB(40, 44, 52)
+BarBackground.BorderSizePixel = 0
+BarBackground.Parent = MainFrame
+
+local BarCorner = Instance.new("UICorner")
+BarCorner.CornerRadius = UDim.new(0, 7)
+BarCorner.Parent = BarBackground
+
+local ProgressBar = Instance.new("Frame")
+ProgressBar.Size = UDim2.new(0, 0, 1, 0)
+ProgressBar.BackgroundColor3 = Color3.fromRGB(0, 200, 120)
+ProgressBar.BorderSizePixel = 0
+ProgressBar.Parent = BarBackground
+
+local ProgressCorner = Instance.new("UICorner")
+ProgressCorner.CornerRadius = UDim.new(0, 7)
+ProgressCorner.Parent = ProgressBar
+
+local function UpdateProgress(percent, text)
+    StatusLabel.Text = text .. " (" .. tostring(percent) .. "%)"
+    ProgressBar:TweenSize(UDim2.new(percent / 100, 0, 1, 0), Enum.EasingDirection.Out, Enum.EasingStyle.Quad, 0.3, true)
+    task.wait(0.35)
+end
+
+-- ==========================================
+-- START 4-STAGE OPTIMIZATION PROCESS
+-- ==========================================
+task.spawn(function()
+    -- ------------------------------------------
+    -- STAGE 1: REMOVE SHADOWS, CLOUDS, WATER WAVES & WIND (0% -> 25%)
+    -- ------------------------------------------
+    UpdateProgress(5, "Stage 1: Removing shadows & lighting effects...")
+    Lighting.GlobalShadows = false
+    Lighting.FogEnd = 9e9
+    Lighting.Brightness = 1
+    Lighting.EnvironmentDiffuseScale = 0
+    Lighting.EnvironmentSpecularScale = 0
+
+    for _, v in ipairs(Lighting:GetChildren()) do
+        if v:IsA("PostEffect") or v:IsA("Sky") or v:IsA("Atmosphere") or v:IsA("Clouds") or v:IsA("BloomEffect") or v:IsA("BlurEffect") or v:IsA("SunRaysEffect") then
+            v:Destroy()
+        end
+    end
+
+    UpdateProgress(15, "Stage 1: Flattening water & disabling wind...")
+    if Terrain then
+        Terrain.WaterWaveSize = 0
+        Terrain.WaterWaveSpeed = 0
+        Terrain.WaterReflectance = 0
+        Terrain.WaterTransparency = 0
+        Terrain.Decoration = false -- Remove 3D ground grass/foliage
+    end
+    Workspace.GlobalWind = Vector3.new(0, 0, 0) -- Disable wind effects
+
+    UpdateProgress(25, "Stage 1 Complete: Environment optimized!")
+
+    -- ------------------------------------------
+    -- STAGE 2: REDUCE DETAILS OF BUILDINGS, PLAYERS, MOBS, SWORDS, GUNS & TREES (25% -> 55%)
+    -- ------------------------------------------
+    UpdateProgress(35, "Stage 2: Simplifying buildings, weapons, mobs & trees...")
+    local function SimplifyObject(obj)
+        if obj:IsA("BasePart") or obj:IsA("MeshPart") or obj:IsA("UnionOperation") then
+            obj.Material = Enum.Material.SmoothPlastic
+            obj.Reflectance = 0
+            obj.CastShadow = false
+            if obj:IsA("MeshPart") then
+                obj.TextureID = "" -- Strip heavy mesh surface textures
+                obj.RenderFidelity = Enum.RenderFidelity.Performance
+            end
+        elseif obj:IsA("Decal") or obj:IsA("Texture") then
+            -- Keep character faces to avoid visual glitches, remove wall/tree/building textures
+            if obj.Name ~= "face" then
+                obj:Destroy()
+            end
+        elseif obj:IsA("SurfaceAppearance") then
+            obj:Destroy()
+        end
+    end
+
+    -- Scan in batches to prevent freezing on low-RAM Android/iOS devices
+    local descendants = Workspace:GetDescendants()
+    for i, v in ipairs(descendants) do
+        SimplifyObject(v)
+        if i % 1500 == 0 then
+            task.wait() -- Yield 1 frame to prevent crashes
+        end
+    end
+
+    UpdateProgress(55, "Stage 2 Complete: Model details reduced!")
+
+    -- ------------------------------------------
+    -- STAGE 3: REDUCE SKILL DETAILS & REMOVE EXPLOSIONS (55% -> 80%)
+    -- ------------------------------------------
+    UpdateProgress(65, "Stage 3: Filtering skill VFX & removing explosions...")
+    
+    local function StripSkillAndExplosion(obj)
+        -- Completely remove physical explosions and blast effects
+        if obj:IsA("Explosion") then
+            obj.Visible = false
+            obj.BlastPressure = 0
+            obj:Destroy()
+            return
+        end
+
+        -- Remove fire, smoke, beams, trails, and sparkles from Devil Fruits, Swords, Guns, and Mobs
+        if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+            obj.Enabled = false
+            obj:Destroy()
+            return
+        end
+
+        -- Detect and remove common explosion/blast/shockwave/debris objects in Blox Fruits
+        local lowerName = string.lower(obj.Name)
+        if string.find(lowerName, "explosion") or string.find(lowerName, "blast") or string.find(lowerName, "boom") or string.find(lowerName, "shockwave") or string.find(lowerName, "debris") or string.find(lowerName, "crater") then
+            if obj:IsA("BasePart") or obj:IsA("Model") or obj:IsA("Folder") then
+                obj:Destroy()
+                return
+            end
+        end
+
+        -- Simplify remaining skill projectiles/parts so attack trajectories stay visible with minimal lag
+        if obj:IsA("BasePart") and (obj.Parent and (string.find(string.lower(obj.Parent.Name), "effect") or string.find(string.lower(obj.Parent.Name), "fx") or string.find(string.lower(obj.Parent.Name), "skill"))) then
+            obj.Material = Enum.Material.SmoothPlastic
+            obj.CastShadow = false
+            obj.Transparency = math.clamp(obj.Transparency + 0.3, 0, 0.85)
+        end
+    end
+
+    -- Scan existing skill effects
+    for i, v in ipairs(Workspace:GetDescendants()) do
+        StripSkillAndExplosion(v)
+        if i % 1500 == 0 then task.wait() end
+    end
+
+    -- Continuously listen for new skills/explosions spawned by players or mobs and strip them immediately
+    Workspace.DescendantAdded:Connect(function(descendant)
+        task.defer(function()
+            if descendant and descendant.Parent then
+                SimplifyObject(descendant)
+                StripSkillAndExplosion(descendant)
+            end
+        end)
+    end)
+
+    UpdateProgress(80, "Stage 3 Complete: Explosions & heavy VFX stripped!")
+
+    -- ------------------------------------------
+    -- STAGE 4: FPS BOOST & NETWORK PATH ENHANCEMENT (80% -> 100%)
+    -- ------------------------------------------
+    UpdateProgress(90, "Stage 4: Unlocking FPS & optimizing network path...")
+
+    -- 1. Unlock FPS cap for mobile devices (60/90/120 FPS depending on display)
+    pcall(function()
+        if setfpscap then
+            setfpscap(120)
+        end
+    end)
+
+    -- 2. Lower internal rendering quality to minimum
+    pcall(function()
+        settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+        settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level01
+        settings().Rendering.EagerBulkExecution = false
+    end)
+
+    -- 3. Optimize network replication to reduce packet/movement delay
+    pcall(function()
+        settings().Network.IncomingReplicationLag = 0
+        if sethiddenproperty then
+            sethiddenproperty(Workspace, "PhysicsSteppingMethod", Enum.PhysicsSteppingMethod.Fixed)
+        end
+    end)
+
+    -- 4. Periodic garbage collection every 45s to prevent out-of-memory crashes on iOS/Android
+    task.spawn(function()
+        while task.wait(45) do
+            pcall(function()
+                collectgarbage("collect")
+            end)
+        end
+    end)
+
+    UpdateProgress(100, "OPTIMIZATION COMPLETE! Ready to play.")
+    task.wait(2)
+
+    -- Fade out and destroy the progress UI to free up full screen space
+    for i = 0, 1, 0.1 do
+        MainFrame.BackgroundTransparency = i
+        TitleLabel.TextTransparency = i
+        StatusLabel.TextTransparency = i
+        BarBackground.BackgroundTransparency = i
+        ProgressBar.BackgroundTransparency = i
+        UIStroke.Transparency = i
+        task.wait(0.03)
+    end
+    ScreenGui:Destroy()
+end)
