@@ -1,0 +1,280 @@
+--[[
+    FIX LAG BLOX FULL  (LocalScript / client-side)
+    4 phần, bật/tắt từng phần trong CONFIG.
+]]
+
+local CONFIG = {
+    Part1_Environment = true,  -- xoá sương mù, gió, đổ bóng, sóng biển
+    Part2_SkillEffects = true, -- xoá hiệu ứng chiêu súng, kiếm, trái (nổ, to)
+    Part3_Colors      = true,  -- xoá màu/texture quái, người chơi, nhà, cây, kiếm, súng + ẩn thông báo Beli/EXP
+    Part4_HideMap     = true,  -- ẩn vật thể nhưng giữ hitbox, giữ NPC + quái
+
+    BigEffectSize = 12,        -- Part nào trong thư mục hiệu ứng lớn hơn mức này sẽ bị ẩn
+    -- Tên (hoặc 1 phần tên) của vật thể KHÔNG bị ẩn ở Part 4 (nước, biển...)
+    KeepNames = { "Sea", "Water", "Ocean", "Spawn" },
+    -- Tên thư mục chứa hiệu ứng chiêu của game
+    EffectFolders = { "_WorldOrigin", "Effects", "Effect" },
+}
+
+local Players       = game:GetService("Players")
+local Lighting      = game:GetService("Lighting")
+local Workspace     = game:GetService("Workspace")
+local RunService    = game:GetService("RunService")
+local LocalPlayer   = Players.LocalPlayer
+local Terrain       = Workspace:FindFirstChildOfClass("Terrain")
+
+---------------------------------------------------------------------
+-- Tiện ích
+---------------------------------------------------------------------
+local function hasHumanoid(inst)
+    -- Vật thể thuộc về người chơi / NPC / quái (có Humanoid)
+    local model = inst:FindFirstAncestorOfClass("Model")
+    while model do
+        if model:FindFirstChildOfClass("Humanoid") then
+            return true
+        end
+        model = model:FindFirstAncestorOfClass("Model")
+    end
+    return false
+end
+
+local function nameMatches(inst, list)
+    local n = inst.Name:lower()
+    for _, key in ipairs(list) do
+        if n:find(key:lower(), 1, true) then
+            return true
+        end
+    end
+    return false
+end
+
+local function inKeepList(inst)
+    local cur = inst
+    while cur and cur ~= Workspace do
+        if nameMatches(cur, CONFIG.KeepNames) then
+            return true
+        end
+        cur = cur.Parent
+    end
+    return false
+end
+
+local function inEffectFolder(inst)
+    local cur = inst.Parent
+    while cur and cur ~= Workspace and cur ~= game do
+        for _, f in ipairs(CONFIG.EffectFolders) do
+            if cur.Name == f then return true end
+        end
+        cur = cur.Parent
+    end
+    return false
+end
+
+local EFFECT_CLASSES = {
+    ParticleEmitter = true, Trail = true, Beam = true, Fire = true,
+    Smoke = true, Sparkles = true, Explosion = true, PointLight = true,
+    SpotLight = true, SurfaceLight = true, Highlight = true,
+    ForceField = true, BloomEffect = false,
+}
+
+local POST_EFFECTS = {
+    BlurEffect = true, BloomEffect = true, SunRaysEffect = true,
+    DepthOfFieldEffect = true, ColorCorrectionEffect = true,
+    Atmosphere = true, Sky = false, Clouds = true,
+}
+
+---------------------------------------------------------------------
+-- PHẦN 1: môi trường
+---------------------------------------------------------------------
+local function part1()
+    pcall(function()
+        Lighting.GlobalShadows = false
+        Lighting.FogStart = 9e9
+        Lighting.FogEnd = 9e9
+        Lighting.Brightness = 2
+        Lighting.EnvironmentDiffuseScale = 0
+        Lighting.EnvironmentSpecularScale = 0
+    end)
+
+    for _, v in ipairs(Lighting:GetChildren()) do
+        if POST_EFFECTS[v.ClassName] then
+            pcall(function() v:Destroy() end)
+        end
+    end
+    Lighting.ChildAdded:Connect(function(v)
+        if POST_EFFECTS[v.ClassName] then
+            task.defer(function() pcall(function() v:Destroy() end) end)
+        end
+    end)
+
+    if Terrain then
+        pcall(function()
+            Terrain.WaterWaveSize = 0
+            Terrain.WaterWaveSpeed = 0
+            Terrain.WaterReflectance = 0
+            Terrain.WaterTransparency = 1
+            Terrain.Decoration = false
+        end)
+    end
+
+    -- Gió
+    pcall(function() Workspace.GlobalWind = Vector3.zero end)
+
+    -- Tắt đổ bóng từng part
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        if v:IsA("BasePart") then
+            v.CastShadow = false
+        end
+    end
+    Workspace.DescendantAdded:Connect(function(v)
+        if v:IsA("BasePart") then
+            v.CastShadow = false
+        end
+    end)
+
+    -- Giảm chất lượng đồ hoạ (nếu executor/môi trường cho phép)
+    pcall(function() settings().Rendering.QualityLevel = Enum.QualityLevel.Level01 end)
+end
+
+---------------------------------------------------------------------
+-- PHẦN 2: hiệu ứng chiêu (súng, kiếm, trái)
+---------------------------------------------------------------------
+local function killEffect(v)
+    if EFFECT_CLASSES[v.ClassName] then
+        pcall(function() v:Destroy() end)
+        return
+    end
+    -- Part hiệu ứng nổ / to trong thư mục hiệu ứng
+    if v:IsA("BasePart") and inEffectFolder(v) and not hasHumanoid(v) then
+        local s = v.Size
+        if s.Magnitude >= CONFIG.BigEffectSize or v:IsA("MeshPart") or v:IsA("UnionOperation") then
+            v.Transparency = 1
+            v.CanCollide = false
+            v.CanQuery = false
+            v.CanTouch = false -- chỉ ảnh hưởng hiển thị phía client
+        end
+    end
+end
+
+local function part2()
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        killEffect(v)
+    end
+    Workspace.DescendantAdded:Connect(function(v)
+        task.defer(killEffect, v)
+    end)
+end
+
+---------------------------------------------------------------------
+-- PHẦN 3: xoá màu, texture + ẩn thông báo Beli/EXP
+---------------------------------------------------------------------
+local GREY = Color3.fromRGB(160, 160, 160)
+
+local function stripLook(v)
+    if v:IsA("BasePart") then
+        v.Material = Enum.Material.SmoothPlastic
+        v.Reflectance = 0
+        if not v:IsA("Terrain") then
+            v.Color = GREY
+        end
+        if v:IsA("MeshPart") then
+            pcall(function() v.TextureID = "" end)
+        end
+    elseif v:IsA("Decal") or v:IsA("Texture") or v:IsA("SurfaceAppearance")
+        or v:IsA("Shirt") or v:IsA("Pants") or v:IsA("ShirtGraphic")
+        or v:IsA("CharacterMesh") then
+        pcall(function() v:Destroy() end)
+    elseif v:IsA("SpecialMesh") then
+        pcall(function() v.TextureId = "" end)
+    end
+end
+
+local function hideRewardPopup(v)
+    if v:IsA("TextLabel") or v:IsA("TextButton") then
+        local t = v.Text:lower()
+        -- thông báo kiểu "+1,200 Beli" / "+350 EXP"
+        if t:find("+", 1, true) and (t:find("beli", 1, true) or t:find("exp", 1, true)) then
+            v.Visible = false
+            if v.Parent and v.Parent:IsA("GuiObject") and not v.Parent:IsA("ScreenGui") then
+                v.Parent.Visible = false
+            end
+        end
+    end
+end
+
+local function part3()
+    local n = 0
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        stripLook(v)
+        n += 1
+        if n % 2000 == 0 then task.wait() end
+    end
+    Workspace.DescendantAdded:Connect(function(v)
+        task.defer(stripLook, v)
+    end)
+
+    -- Thông báo nhận Beli / EXP
+    local pg = LocalPlayer:WaitForChild("PlayerGui")
+    for _, v in ipairs(pg:GetDescendants()) do
+        hideRewardPopup(v)
+    end
+    pg.DescendantAdded:Connect(function(v)
+        task.defer(function()
+            hideRewardPopup(v)
+            -- đổi chữ về sau khi tạo
+            if v:IsA("TextLabel") then
+                v:GetPropertyChangedSignal("Text"):Connect(function()
+                    hideRewardPopup(v)
+                end)
+            end
+        end)
+    end)
+    local notif = pg:FindFirstChild("Notifications")
+    if notif and notif:IsA("ScreenGui") then
+        notif.Enabled = false
+    end
+end
+
+---------------------------------------------------------------------
+-- PHẦN 4: ẩn vật thể nhưng giữ hitbox, giữ NPC + quái
+---------------------------------------------------------------------
+local function hideProp(v)
+    if not v:IsA("BasePart") then return end
+    if v:IsA("Terrain") then return end
+    if hasHumanoid(v) then return end      -- giữ người chơi, NPC nhận nhiệm vụ, quái
+    if inKeepList(v) then return end       -- giữ biển / nước
+    v.Transparency = 1                     -- chỉ ẩn hình, KHÔNG đụng CanCollide => vẫn đứng được
+    v.CastShadow = false
+end
+
+local function part4()
+    local n = 0
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        hideProp(v)
+        n += 1
+        if n % 2000 == 0 then task.wait() end
+    end
+    Workspace.DescendantAdded:Connect(function(v)
+        task.defer(hideProp, v)
+    end)
+    -- Đồ trang trí không có hitbox thì xoá hẳn
+    for _, v in ipairs(Workspace:GetDescendants()) do
+        if (v:IsA("Decal") or v:IsA("Texture")) and not hasHumanoid(v) then
+            pcall(function() v:Destroy() end)
+        end
+    end
+end
+
+---------------------------------------------------------------------
+-- Chạy
+---------------------------------------------------------------------
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+if CONFIG.Part1_Environment  then pcall(part1) end
+if CONFIG.Part2_SkillEffects then pcall(part2) end
+if CONFIG.Part3_Colors       then task.spawn(part3) end
+if CONFIG.Part4_HideMap      then task.spawn(part4) end
+
+print("[FixLag] Hoàn tất. Phần bật:",
+    CONFIG.Part1_Environment, CONFIG.Part2_SkillEffects,
+    CONFIG.Part3_Colors, CONFIG.Part4_HideMap)
